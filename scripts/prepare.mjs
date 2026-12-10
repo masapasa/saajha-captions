@@ -1,6 +1,7 @@
-import { mkdir, readdir, copyFile, readFile, rm } from 'node:fs/promises';
+import { mkdir, copyFile, readFile, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { runtimeFiles, runtimePath, runtimeSource } from './runtime-assets.mjs';
 
 const model = JSON.parse(await readFile('model-lock.json', 'utf8'));
 for (const file of model.files) {
@@ -11,8 +12,8 @@ for (const file of model.files) {
   }
 }
 await rm('public/wasm', { recursive: true, force: true });
-await mkdir('public/wasm', { recursive: true });
-const ort = 'node_modules/onnxruntime-web/dist';
-for (const file of await readdir(ort)) {
-  if (['ort-wasm-simd-threaded.wasm', 'ort-wasm-simd-threaded.mjs'].includes(file)) await copyFile(join(ort, file), join('public/wasm', file));
+const runtime = `public${runtimePath()}`;
+await mkdir(runtime, { recursive: true });
+for (const file of runtimeFiles) {
+  await copyFile(new URL(file, runtimeSource), join(runtime, file));
 }

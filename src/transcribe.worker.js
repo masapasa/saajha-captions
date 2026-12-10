@@ -15,8 +15,8 @@ env.fetch = (input, options = {}) => {
   return fetch(input, { ...options, cache: 'no-store' });
 };
 env.backends.onnx.wasm.wasmPaths = {
-  mjs: '/wasm/ort-wasm-simd-threaded.mjs',
-  wasm: '/wasm/ort-wasm-simd-threaded.wasm',
+  mjs: `${__CAPTIONS_RUNTIME_PATH__}/ort-wasm-simd-threaded.mjs`,
+  wasm: `${__CAPTIONS_RUNTIME_PATH__}/ort-wasm-simd-threaded.wasm`,
 };
 env.backends.onnx.wasm.numThreads = 1;
 env.backends.onnx.wasm.proxy = false;

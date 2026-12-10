@@ -17,6 +17,13 @@ test('normalize missing final timestamps and clamp model output to audio bounds'
 test('reject overlapping, reversed, empty or out-of-range reviewed captions', () => {
   for (const cues of [[{start:0,end:4,text:'a'}],[{start:2,end:1,text:'a'}],[{start:0,end:1,text:''}],[{start:0,end:2,text:'a'},{start:1,end:3,text:'b'}],[{start:NaN,end:1,text:'x'}]]) assert.equal(validateCaptions(cues,3),false);
 });
+test('reject cues whose boundaries collapse at subtitle timestamp precision', () => {
+  const cue = { start: 0.6, end: 0.6004, text: 'Short cue' };
+  assert.equal(validateCaptions([cue], 1), false);
+  assert.throws(() => serializeCaptions([cue], 'srt', 1), /invalid/);
+  assert.deepEqual(normaliseChunks({ text: 'Short cue' }, 0.0004), []);
+  assert.equal(validateCaptions([{ ...cue, end: 0.6006 }], 1), true);
+});
 test('UTF-8 exports keep Nepali and prevent markup/cue injection', () => {
   const cues=[{start:0,end:1.025,text:'नमस्ते <script>\n\n00:00 --> 10'}];
   const srt=serializeCaptions(cues,'srt',2);

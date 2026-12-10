@@ -1,27 +1,40 @@
 {
-    admin off
-    auto_https off
-    persist_config off
+	admin off
+	auto_https off
+	persist_config off
+}
+(security_headers) {
+	header {
+		Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; manifest-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		Referrer-Policy "no-referrer"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Embedder-Policy "require-corp"
+		Cross-Origin-Resource-Policy "same-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+	}
+	header -Server
 }
 :8080 {
-    root * /srv
-    header {
-        Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; manifest-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-        Referrer-Policy "no-referrer"
-        X-Content-Type-Options "nosniff"
-        X-Frame-Options "DENY"
-        Cross-Origin-Opener-Policy "same-origin"
-        Cross-Origin-Embedder-Policy "require-corp"
-        Cross-Origin-Resource-Policy "same-origin"
-        Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
-        Cache-Control "no-cache"
-        -Server
-    }
-    @writes not method GET HEAD
-    respond @writes "Method not allowed" 405
-    respond /healthz "ok" 200
-    @immutable path /models/* /wasm/* /assets/*
-    header @immutable Cache-Control "public, max-age=31536000, immutable"
-    encode zstd gzip
-    file_server
+	root * /srv
+	import security_headers
+	header Cache-Control "no-cache"
+	@writes not method GET HEAD
+	error @writes 405
+	respond /healthz "ok" 200
+	@immutable path /models/* /wasm/* /assets/*
+	header @immutable {
+		Cache-Control "public, max-age=31536000, immutable"
+		match status 2xx
+	}
+	encode zstd gzip
+	file_server
+
+	handle_errors {
+		import security_headers
+		header Cache-Control "no-store"
+		header @writes Allow "GET, HEAD"
+		respond "{err.status_code} {err.status_text}"
+	}
 }

@@ -60,12 +60,16 @@ npm run test:browser
 starting the preview server. Tests run real inference, validate reviewed Nepali
 UTF-8 exports, reject bad inputs, check requests stay on the same origin, and
 reload/infer offline. They do not measure Nepali recognition accuracy.
+Set `CAPTIONS_TEST_CADDY=1` with `CAPTIONS_TEST_URL` for the Caddy response-header
+checks against a local release container.
 
 ## Deployment
 
 Serve `dist/` with the included Caddy configuration, which sets CSP and privacy
 headers, permits only GET/HEAD, and returns 404 for missing assets. No server-side
-speech processing is needed. Use HTTPS for service workers. `compose.yaml` runs
+speech processing is needed. The WASM runtime URLs include a content hash, so
+an upgrade can reuse the downloaded model without reusing an older runtime.
+Use HTTPS for service workers. `compose.yaml` runs
 the capability-free Caddy 2.11.7 image without root, with a read-only filesystem, dropped
 capabilities and a 192 MB memory limit on the `apps_default` network. This service
 is isolated from the consolidated application compose project.

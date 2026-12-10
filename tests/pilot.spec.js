@@ -39,6 +39,10 @@ test('real local speech recognition, reviewed UTF-8 export and offline inference
   await page.locator('#transcribe').click();
   await expect(page.locator('#status')).toHaveText(/Draft ready|could not|ran out/, { timeout: 180000 });
   await expect(page.locator('#status')).toContainText('Draft ready');
+  const runtimePaths = [...new Set(requests.map(r => new URL(r.url).pathname).filter(path => path.startsWith('/wasm/')))];
+  expect(runtimePaths).toHaveLength(2);
+  expect(runtimePaths.every(path => /^\/wasm\/[a-f0-9]{64}\/ort-wasm-simd-threaded\.(mjs|wasm)$/.test(path))).toBe(true);
+  expect(new Set(runtimePaths.map(path => path.split('/')[2])).size).toBe(1);
   const draft = (await page.locator('#caption-list textarea').evaluateAll(nodes => nodes.map(node => node.value))).join(' ');
   expect(draft.toLowerCase()).toContain('community');
   expect(draft.toLowerCase()).toContain('learning');
@@ -50,8 +54,9 @@ test('real local speech recognition, reviewed UTF-8 export and offline inference
   const file = await downloaded;
   const content = await readFile(await file.path(), 'utf8');
   expect(content).toContain('नमस्ते'); expect(content).toMatch(/00:00:/);
-  // Subsequent edits invalidate the acknowledgement and unsafe timings block export.
-  await page.locator('.end').first().fill('0');
+  // Subsequent edits invalidate the acknowledgement, and zero-length exports are blocked.
+  await page.locator('.start').first().fill('0');
+  await page.locator('.end').first().fill('0.0004');
   await expect(page.locator('#reviewed')).not.toBeChecked();
   await expect(page.locator('#validation')).toBeVisible();
   await expect(page.locator('[data-format="srt"]')).toBeDisabled();
@@ -87,6 +92,65 @@ test('real local speech recognition, reviewed UTF-8 export and offline inference
   await page.locator('.technical summary').click();
   await page.locator('#check-cache').click();
   await expect(page.locator('#cache-status')).toContainText('Offline files are cached');
+});
+
+test('activating a release replaces stale caches and retains the current model and runtime', async ({ page, request }) => {
+  const { revision, id } = JSON.parse(await readFile(new URL('../model.json', import.meta.url), 'utf8'));
+  const modelCache = `saajha-model-${revision}`;
+  const modelPath = `/models/${revision}/${id}/config.json`;
+  const legacyRuntime = '/wasm/ort-wasm-simd-threaded.wasm';
+  const manifest = await request.get('/offline-files.json');
+  const runtimePath = (await manifest.json()).find(path => path.startsWith('/wasm/') && path.endsWith('.mjs'));
+  const runtimeCache = `saajha-runtime-${runtimePath.split('/')[2]}`;
+  const paths = { modelCache, modelPath, legacyRuntime, runtimeCache, runtimePath };
+  await page.goto('/privacy.html');
+  await page.evaluate(async ({ modelCache, modelPath, legacyRuntime, runtimeCache, runtimePath }) => {
+    await caches.open('saajha-app-old');
+    await caches.open('saajha-model-old');
+    await caches.open('saajha-runtime-old');
+    const model = await caches.open(modelCache);
+    await model.put(modelPath, new Response('model metadata'));
+    await model.put(legacyRuntime, new Response('old runtime'));
+    const runtime = await caches.open(runtimeCache);
+    await runtime.put(runtimePath, new Response('current runtime'));
+  }, paths);
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  const cacheState = await page.evaluate(async ({ modelCache, modelPath, legacyRuntime, runtimeCache, runtimePath }) => {
+    const names = await caches.keys();
+    const model = await caches.open(modelCache);
+    const runtime = await caches.open(runtimeCache);
+    return {
+      staleCache: names.some(name => name.endsWith('-old')),
+      legacyRuntime: Boolean(await model.match(legacyRuntime)),
+      currentModel: await (await model.match(modelPath))?.text(),
+      currentRuntime: await (await runtime.match(runtimePath))?.text(),
+    };
+  }, paths);
+  expect(cacheState).toEqual({ staleCache: false, legacyRuntime: false, currentModel: 'model metadata', currentRuntime: 'current runtime' });
+});
+
+test('Caddy applies immutable caching only to successful assets and secures error responses', async ({ request }) => {
+  test.skip(process.env.CAPTIONS_TEST_CADDY !== '1', 'Requires the release Caddy server');
+  const manifest = await request.get('/offline-files.json');
+  expect(manifest.status()).toBe(200);
+  expect(manifest.headers()['cache-control']).toBe('no-cache');
+  const runtime = (await manifest.json()).find(path => path.startsWith('/wasm/') && path.endsWith('.wasm'));
+  const asset = await request.get(runtime, { headers: { Range: 'bytes=0-7' } });
+  expect(asset.status()).toBe(206);
+  expect(asset.headers()['content-type']).toBe('application/wasm');
+  expect(asset.headers()['cache-control']).toContain('immutable');
+
+  const missing = await request.head('/wasm/missing.wasm');
+  const denied = await request.post('/');
+  expect(missing.status()).toBe(404);
+  expect(denied.status()).toBe(405);
+  expect(denied.headers().allow).toBe('GET, HEAD');
+  for (const response of [missing, denied]) {
+    expect(response.headers()['cache-control']).toBe('no-store');
+    expect(response.headers()['content-security-policy']).toContain("default-src 'none'");
+    expect(response.headers()['x-content-type-options']).toBe('nosniff');
+  }
 });
 
 test('cancel releases worker and leaves a usable file picker', async ({ page }) => {

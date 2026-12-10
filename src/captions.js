@@ -17,23 +17,27 @@ export function normaliseChunks(result, duration) {
     const next = chunks[i + 1]?.timestamp?.[0];
     const rawEnd = chunk.timestamp?.[1] ?? next ?? duration;
     const end = Math.min(duration, Math.max(start + 0.01, Number(rawEnd) || duration));
-    if (start < duration && end > start) cleaned.push({ start: round(start), end: round(end), text });
+    const cueStart = toMilliseconds(start);
+    const cueEnd = toMilliseconds(end);
+    if (start < duration && cueEnd > cueStart) {
+      cleaned.push({ start: cueStart / 1000, end: cueEnd / 1000, text });
+    }
   }
   return cleaned;
 }
 
-const round = n => Math.round(n * 1000) / 1000;
+const toMilliseconds = seconds => Math.round(seconds * 1000);
 
 export function validateCaptions(captions, duration) {
   if (!captions.length) return false;
   return captions.every((c, i) => Number.isFinite(c.start) && Number.isFinite(c.end)
-    && c.start >= 0 && c.end > c.start && c.end <= duration + 0.001
+    && c.start >= 0 && toMilliseconds(c.end) > toMilliseconds(c.start) && c.end <= duration + 0.001
     && (i === 0 || c.start >= captions[i - 1].end)
     && c.text.trim().length > 0 && c.text.length <= 5000);
 }
 
 function timestamp(seconds, separator) {
-  const ms = Math.round(seconds * 1000);
+  const ms = toMilliseconds(seconds);
   const part = (n, width = 2) => String(n).padStart(width, '0');
   return `${part(Math.floor(ms / 3600000))}:${part(Math.floor(ms / 60000) % 60)}:${part(Math.floor(ms / 1000) % 60)}${separator}${part(ms % 1000, 3)}`;
 }
